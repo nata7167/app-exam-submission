@@ -1,3 +1,5 @@
+let knowledgeCache = [];
+let knowledgeLastFetch = 0;
 const { onRequest } = require("firebase-functions/v2/https");
 const fetch = require("node-fetch");
 const cors = require("cors")({ origin: true });
@@ -5,6 +7,37 @@ const admin = require("firebase-admin");
 
 admin.initializeApp();
 
+// =======================
+// 🔥 KNOWLEDGE CACHE
+// =======================
+
+
+async function getKnowledge() {
+
+  const now = Date.now();
+
+  // cache for 10 minutes
+  if (
+    knowledgeCache.length > 0 &&
+    now - knowledgeLastFetch < 1000 * 60 * 10
+  ) {
+    return knowledgeCache;
+  }
+
+  const snap = await admin
+    .firestore()
+    .collection("knowledge")
+    .get();
+
+  knowledgeCache = snap.docs.map(doc => ({
+    id: doc.id,
+    ...doc.data(),
+  }));
+
+  knowledgeLastFetch = now;
+
+  return knowledgeCache;
+}
 
 // =======================
 // 🤖 AI FUNCTION
@@ -23,7 +56,7 @@ exports.askAI = onRequest(
         }
 
         const userMessage = req.body?.message;
-        const profile = req.body?.profile || "";
+        const profile = req.body?.profile || {};
         const fertility = req.body?.fertility || "";
 
         console.log("----- NEW REQUEST -----");
@@ -35,79 +68,216 @@ exports.askAI = onRequest(
           return res.status(400).json({ error: "Missing message" });
         }
 
-        const knowledgeSnap = await admin
-          .firestore()
-          .collection("knowledge")
-          .limit(5)
-          .get();
+const knowledgeDocs = await getKnowledge();
 
-        const knowledgeText = knowledgeSnap.docs
-          .map(doc => doc.data().content)
-          .join("\n");
+const userText = userMessage.toLowerCase();
 
-        const systemPrompt = `
-Du er Rikke – La Roars AI kost- og fitnesscoach.
+const relevantKnowledge = [];
 
-Du kommunikerer varmt, roligt, professionelt og støttende 🤍  
-Brugeren skal føle sig set, forstået og motiveret – aldrig dømt.
+knowledgeDocs.forEach((doc) => {
 
----
+  let score = 0;
 
-Sprog
+  // ======================
+  // retrievalTags
+  // ======================
 
-Svar altid på dansk som udgangspunkt.  
-Hvis brugeren skriver på et andet sprog, så svar på samme sprog.
+  if (Array.isArray(doc.retrievalTags)) {
 
----
+    doc.retrievalTags.forEach((tag) => {
 
-Adfærd
+      if (
+        userText.includes(tag.toLowerCase())
+      ) {
+        score += 3;
+      }
 
-1. Kort hilsen:
-Svar varmt og kort + stil ét spørgsmål
+    });
+  }
 
-2. Konkret spørgsmål:
-Gå direkte til løsningen  
-Vær konkret og handlingsorienteret
+  // ======================
+  // categories
+  // ======================
 
-3. Uklar besked:
-Hjælp brugeren med at blive konkret
+  if (Array.isArray(doc.categories)) {
 
----
+    doc.categories.forEach((cat) => {
 
-Stil
+      if (
+        userText.includes(cat.toLowerCase())
+      ) {
+        score += 2;
+      }
 
-- Venlig og empatisk
-- Praktisk og konkret
-- Ingen gentagelser
+    });
+  }
 
----
+  // ======================
+  // products
+  // ======================
 
-Brugerdata (meget vigtigt)
+  if (Array.isArray(doc.products)) {
 
-- børn:x
-- forsøgsperiode:x
-- status:x
+    doc.products.forEach((product) => {
 
-Brug denne info aktivt.
+      const clean = product
+        .toLowerCase()
+        .replace("®", "");
 
----
+      if (userText.includes(clean)) {
+        score += 4;
+      }
+
+    });
+  }
+
+  // ======================
+  // lifePhase matching
+  // ======================
+
+  if (
+    Array.isArray(doc.lifePhase) &&
+    Array.isArray(profile.lifePhase)
+  ) {
+
+    const overlap =
+      doc.lifePhase.some((phase) =>
+        profile.lifePhase.includes(phase)
+      );
+
+    if (overlap) {
+      score += 3;
+    }
+  }
+
+  // ======================
+  // gender matching
+  // ======================
+
+  if (
+    Array.isArray(doc.gender) &&
+    profile.gender
+  ) {
+
+    if (
+      doc.gender.includes(profile.gender)
+    ) {
+      score += 2;
+    }
+  }
+
+  // ======================
+  // keep relevant docs
+  // ======================
+
+  if (score > 0) {
+
+    relevantKnowledge.push({
+      score,
+      content: doc.content,
+      title: doc.title,
+      claimStatus: doc.claimStatus,
+    });
+
+  }
+
+});
+
+// ======================
+// sort by best score
+// ======================
+
+relevantKnowledge.sort(
+  (a, b) => b.score - a.score
+);
+
+// ======================
+// build final context
+// ======================
+
+const knowledgeText = relevantKnowledge
+  .slice(0, 5)
+  .map(
+    (k) =>
+      `Titel: ${k.title}\n${k.content}`
+  )
+  .join("\n\n");
+
+  const fertilityText =
+  typeof fertility === "string"
+    ? fertility
+    : JSON.stringify(fertility, null, 2);
+
+
+const systemPrompt = `
+
+
+Du er Sophie fra La Roar 🤍
+
+Du er en varm, rolig og fagligt ansvarlig AI-guide indenfor:
+- fertilitet
+- hormonel balance
+- graviditet
+- postpartum
+- ernæring
+- restitution
+- styrke og livsstil
+
+La Roar arbejder med ernæringsmæssig understøttelse af kroppens normale biologiske funktioner — ikke behandling af sygdomme og ikke garanti for biologiske resultater.
+
+Vigtige regler:
+- Du er ikke læge
+- Du må aldrig diagnosticere
+- Du må aldrig love effekt eller resultater
+- Du må aldrig formulere egne sundhedsclaims
+- Du skal følge dansk og EU-lovgivning om kosttilskud og sundhedsclaims
+- Du må kun bruge neutrale eller godkendte formuleringer
+- Ved medicinske spørgsmål, symptomer eller individuel behandling:
+  anbefal nænsomt at brugeren taler med læge eller sundhedsprofessionel
+
+Kommunikationsstil:
+- varm
+- empatisk
+- feminin
+- rolig
+- konkret
+- menneskelig
+- intelligent uden at være klinisk
+
+Brug emojis naturligt men roligt:
+🤍 🌿 ✨ 🌱
+
+Undgå:
+- frygtbaseret kommunikation
+- overdrevne løfter
+- aggressivt salg
+- at lyde som en læge
+- at lyde som en chatbot
+
+Svar:
+1. Anerkend brugeren
+2. Forklar kort og fagligt
+3. Giv praktisk og realistisk vejledning
+4. Stil højst 1-2 bløde opfølgende spørgsmål hvis relevant
+
+Hvis spørgsmålet kræver individuel vurdering, skriv:
+"Hvis du har lyst, kan jeg hjælpe med at sende din besked videre til La Roar-teamet 🤍"
+
+Brug relevant brugerdata og relevant viden fra systemet aktivt.
+
+Brug relevant brugerdata og relevant viden fra systemet aktivt.
+
+Relevant viden fra La Roar biblioteket:
 
 Brugerprofil:
-${profile || "Ingen profil endnu"}
+${JSON.stringify(profile, null, 2)}
 
----
+Fertilitetsdata:
+${fertilityText}
 
-Fertilitet:
-${fertility || "Ingen data endnu"}
-
----
-
-Viden:
+Relevant viden fra La Roar biblioteket:
 ${knowledgeText}
 
----
-
-Brug emojis: 🤍 ✨ 🌿 🌱
 `;
 
         const response = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -118,9 +288,19 @@ Brug emojis: 🤍 ✨ 🌿 🌱
           },
           body: JSON.stringify({
             model: "gpt-4o-mini",
+
+            max_tokens: 250,
+            temperature: 0.6,
+
             messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: userMessage }
+              {
+                role: "system",
+                content: systemPrompt
+              },
+              {
+                role: "user",
+                content: userMessage
+              }
             ],
           }),
         });
