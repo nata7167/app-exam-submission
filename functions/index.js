@@ -78,6 +78,20 @@ knowledgeDocs.forEach((doc) => {
 
   let score = 0;
 
+// ======================
+// AI SAFETY FILTERS
+// ======================
+
+if (doc.allowedForAI !== true) {
+  return;
+}
+
+if (
+  doc.claimStatus === "not_allowed"
+) {
+  return;
+}
+
   // ======================
   // retrievalTags
   // ======================
@@ -201,13 +215,25 @@ const knowledgeText = relevantKnowledge
     (k) =>
       `Titel: ${k.title}\n${k.content}`
   )
-  .join("\n\n");
+  .join("\n\n")
+  .slice(0, 4000);
 
   const fertilityText =
   typeof fertility === "string"
     ? fertility
     : JSON.stringify(fertility, null, 2);
 
+    console.log("=== PROFILE ===");
+console.log(JSON.stringify(profile, null, 2));
+
+console.log("=== FERTILITY ===");
+console.log(fertilityText);
+
+console.log("=== RELEVANT KNOWLEDGE ===");
+console.log(JSON.stringify(relevantKnowledge, null, 2));
+
+console.log("=== KNOWLEDGE TEXT ===");
+console.log(knowledgeText);
 
 const systemPrompt = `
 
@@ -265,8 +291,6 @@ Hvis spørgsmålet kræver individuel vurdering, skriv:
 
 Brug relevant brugerdata og relevant viden fra systemet aktivt.
 
-Brug relevant brugerdata og relevant viden fra systemet aktivt.
-
 Relevant viden fra La Roar biblioteket:
 
 Brugerprofil:
@@ -289,7 +313,7 @@ ${knowledgeText}
           body: JSON.stringify({
             model: "gpt-4o-mini",
 
-            max_tokens: 250,
+            max_tokens: 180,
             temperature: 0.6,
 
             messages: [
@@ -307,8 +331,20 @@ ${knowledgeText}
 
         const data = await response.json();
 
+        const aiReply =
+          data.choices?.[0]?.message?.content;
+
+        if (!aiReply) {
+
+          return res.json({
+            reply:
+              "Der opstod en midlertidig fejl 🤍 Prøv gerne igen om et øjeblik."
+          });
+
+        }
+
         return res.json({
-          reply: data.choices?.[0]?.message?.content || "No response"
+          reply: aiReply
         });
 
       } catch (error) {
