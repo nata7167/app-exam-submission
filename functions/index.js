@@ -1,6 +1,7 @@
 let knowledgeCache = [];
 let knowledgeLastFetch = 0;
 const { onRequest } = require("firebase-functions/v2/https");
+const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const fetch = require("node-fetch");
 const cors = require("cors")({ origin: true });
 const admin = require("firebase-admin");
@@ -103,7 +104,7 @@ if (
       if (
         userText.includes(tag.toLowerCase())
       ) {
-        score += 3;
+        score += 8;
       }
 
     });
@@ -120,7 +121,7 @@ if (
       if (
         userText.includes(cat.toLowerCase())
       ) {
-        score += 2;
+        score += 4;
       }
 
     });
@@ -160,7 +161,7 @@ if (
       );
 
     if (overlap) {
-      score += 3;
+      score += 8;
     }
   }
 
@@ -176,7 +177,7 @@ if (
     if (
       doc.gender.includes(profile.gender)
     ) {
-      score += 2;
+      score += 8;
     }
   }
 
@@ -986,5 +987,129 @@ exports.pauseSubscription = onRequest(
         });
       }
     });
+  }
+);
+
+// =======================
+// 🔥 JOURNAL STREAK ENGINE
+// =======================
+
+exports.onJournalUpdated = onDocumentWritten(
+  "users/{uid}/journals/{journalId}",
+
+  async (event) => {
+
+    try {
+
+      const uid = event.params.uid;
+
+      const db = admin.firestore();
+
+      const journalsRef = db
+        .collection("users")
+        .doc(uid)
+        .collection("journals");
+
+      // ======================
+      // GET JOURNALS
+      // ======================
+
+      const snap = await journalsRef
+        .orderBy("date", "desc")
+        .get();
+
+      let currentJournalStreak = 0;
+      let longestJournalStreak = 0;
+      let currentVitaminStreak = 0;
+
+      let previousDate = null;
+
+      // ======================
+      // LOOP JOURNALS
+      // ======================
+
+      snap.docs.forEach((doc, index) => {
+
+        const data = doc.data();
+
+        // skip incomplete journals
+        if (!data.completed) return;
+
+        const currentDate = new Date(data.date);
+
+        // ======================
+        // JOURNAL STREAK
+        // ======================
+
+        if (index === 0) {
+
+          currentJournalStreak = 1;
+          longestJournalStreak = 1;
+
+        } else {
+
+          const diffDays =
+            (previousDate - currentDate) /
+            (1000 * 60 * 60 * 24);
+
+          if (diffDays <= 1.5) {
+
+            currentJournalStreak += 1;
+
+          }
+
+          if (
+            currentJournalStreak >
+            longestJournalStreak
+          ) {
+
+            longestJournalStreak =
+              currentJournalStreak;
+
+          }
+        }
+
+        // ======================
+        // VITAMIN STREAK
+        // ======================
+
+        if (data.vitaminsTaken) {
+
+          currentVitaminStreak += 1;
+
+        }
+
+        previousDate = currentDate;
+
+      });
+
+      // ======================
+      // UPDATE USER
+      // ======================
+
+      await db
+        .collection("users")
+        .doc(uid)
+        .update({
+
+          currentJournalStreak,
+          longestJournalStreak,
+          currentVitaminStreak,
+
+          updatedAt: new Date(),
+
+        });
+
+      console.log("✅ Journal streak updated");
+
+    } catch (error) {
+
+      console.error(
+        "❌ Journal streak error:",
+        error
+      );
+
+    }
+
   }
 );
