@@ -1113,3 +1113,7 @@ exports.onJournalUpdated = onDocumentWritten(
 
   }
 );
+
+      // ======================
+      // this is the end of the code
+      // ======================
