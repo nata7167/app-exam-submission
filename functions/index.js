@@ -1301,12 +1301,15 @@ exports.changeProduct = onRequest(
 
             body: JSON.stringify({
               external_product_id: {
-                ecommerce: productId,
+                ecommerce: String(productId),
               },
 
               external_variant_id: {
-                ecommerce: variantId,
+                ecommerce: String(variantId),
               },
+
+              shopify_product_id: String(productId),
+              shopify_variant_id: parseInt(variantId),
             }),
           }
         );
