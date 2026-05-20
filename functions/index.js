@@ -35,6 +35,70 @@ async function getKnowledge() {
     ...doc.data(),
   }));
 
+  
+  const allDocs = [...knowledgeCache];
+
+const extraCollections = [
+  "ingredient_library",
+  "claim_library",
+  "product_library"
+];
+
+for (const collectionName of extraCollections) {
+  try {
+    const extraSnap = await admin
+      .firestore()
+      .collection(collectionName)
+      .get();
+
+    extraSnap.docs.forEach(doc => {
+      const data = doc.data();
+
+      // SAFETY FILTERS
+      if (
+        data.allowedForAI !== true ||
+        data.claimStatus === "not_allowed"
+      ) {
+        return;
+      }
+
+      // PRODUCT NORMALIZATION
+      if (data.product && !data.products) {
+        data.products = Array.isArray(data.product)
+          ? data.product.map(p => String(p))
+          : [String(data.product)];
+      }
+
+      if (!data.products) {
+        data.products = [];
+      }
+
+      // LIFEPHASE SAFETY
+      if (
+        data.lifePhase &&
+        !Array.isArray(data.lifePhase)
+      ) {
+        data.lifePhase = [data.lifePhase];
+      }
+
+      allDocs.push({
+        id: doc.id,
+        ...data,
+      });
+    });
+
+  } catch (collectionError) {
+    console.error(
+      `Failed loading collection: ${collectionName}`,
+      collectionError
+    );
+  }
+}
+
+// overwrite cache with merged docs
+knowledgeCache = allDocs;
+
+
   knowledgeLastFetch = now;
 
   return knowledgeCache;
