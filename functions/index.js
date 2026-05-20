@@ -1,5 +1,9 @@
 let knowledgeCache = [];
 let knowledgeLastFetch = 0;
+
+let safetyRulesCache = [];
+let safetyRulesLastFetch = 0;
+
 const { onRequest } = require("firebase-functions/v2/https");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const fetch = require("node-fetch");
