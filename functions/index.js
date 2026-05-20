@@ -35,68 +35,68 @@ async function getKnowledge() {
     ...doc.data(),
   }));
 
-  
+
   const allDocs = [...knowledgeCache];
 
-const extraCollections = [
-  "ingredient_library",
-  "claim_library",
-  "product_library"
-];
+  const extraCollections = [
+    "ingredient_library",
+    "claim_library",
+    "product_library"
+  ];
 
-for (const collectionName of extraCollections) {
-  try {
-    const extraSnap = await admin
-      .firestore()
-      .collection(collectionName)
-      .get();
+  for (const collectionName of extraCollections) {
+    try {
+      const extraSnap = await admin
+        .firestore()
+        .collection(collectionName)
+        .get();
 
-    extraSnap.docs.forEach(doc => {
-      const data = doc.data();
+      extraSnap.docs.forEach(doc => {
+        const data = doc.data();
 
-      // SAFETY FILTERS
-      if (
-        data.allowedForAI !== true ||
-        data.claimStatus === "not_allowed"
-      ) {
-        return;
-      }
+        // SAFETY FILTERS
+        if (
+          data.allowedForAI !== true ||
+          data.claimStatus === "not_allowed"
+        ) {
+          return;
+        }
 
-      // PRODUCT NORMALIZATION
-      if (data.product && !data.products) {
-        data.products = Array.isArray(data.product)
-          ? data.product.map(p => String(p))
-          : [String(data.product)];
-      }
+        // PRODUCT NORMALIZATION
+        if (data.product && !data.products) {
+          data.products = Array.isArray(data.product)
+            ? data.product.map(p => String(p))
+            : [String(data.product)];
+        }
 
-      if (!data.products) {
-        data.products = [];
-      }
+        if (!data.products) {
+          data.products = [];
+        }
 
-      // LIFEPHASE SAFETY
-      if (
-        data.lifePhase &&
-        !Array.isArray(data.lifePhase)
-      ) {
-        data.lifePhase = [data.lifePhase];
-      }
+        // LIFEPHASE SAFETY
+        if (
+          data.lifePhase &&
+          !Array.isArray(data.lifePhase)
+        ) {
+          data.lifePhase = [data.lifePhase];
+        }
 
-      allDocs.push({
-        id: doc.id,
-        ...data,
+        allDocs.push({
+          id: doc.id,
+          ...data,
+        });
       });
-    });
 
-  } catch (collectionError) {
-    console.error(
-      `Failed loading collection: ${collectionName}`,
-      collectionError
-    );
+    } catch (collectionError) {
+      console.error(
+        `Failed loading collection: ${collectionName}`,
+        collectionError
+      );
+    }
   }
-}
 
-// overwrite cache with merged docs
-knowledgeCache = allDocs;
+  // overwrite cache with merged docs
+  knowledgeCache = allDocs;
 
 
   knowledgeLastFetch = now;
@@ -170,180 +170,180 @@ exports.askAI = onRequest(
           return res.status(400).json({ error: "Missing message" });
         }
 
-const knowledgeDocs = await getKnowledge();
+        const knowledgeDocs = await getKnowledge();
 
-const safetyRules = await getSafetyRules();
+        const safetyRules = await getSafetyRules();
 
-const userText = userMessage.toLowerCase();
+        const userText = userMessage.toLowerCase();
 
-const relevantKnowledge = [];
+        const relevantKnowledge = [];
 
-knowledgeDocs.forEach((doc) => {
+        knowledgeDocs.forEach((doc) => {
 
-  let score = 0;
+          let score = 0;
 
-// ======================
-// AI SAFETY FILTERS
-// ======================
+          // ======================
+          // AI SAFETY FILTERS
+          // ======================
 
-if (doc.allowedForAI !== true) {
-  return;
-}
+          if (doc.allowedForAI !== true) {
+            return;
+          }
 
-if (
-  doc.claimStatus === "not_allowed"
-) {
-  return;
-}
+          if (
+            doc.claimStatus === "not_allowed"
+          ) {
+            return;
+          }
 
-  // ======================
-  // retrievalTags
-  // ======================
+          // ======================
+          // retrievalTags
+          // ======================
 
-  if (Array.isArray(doc.retrievalTags)) {
+          if (Array.isArray(doc.retrievalTags)) {
 
-    doc.retrievalTags.forEach((tag) => {
+            doc.retrievalTags.forEach((tag) => {
 
-      if (
-        userText.includes(tag.toLowerCase())
-      ) {
-        score += 8;
-      }
+              if (
+                userText.includes(tag.toLowerCase())
+              ) {
+                score += 8;
+              }
 
-    });
-  }
+            });
+          }
 
-  // ======================
-  // categories
-  // ======================
+          // ======================
+          // categories
+          // ======================
 
-  if (Array.isArray(doc.categories)) {
+          if (Array.isArray(doc.categories)) {
 
-    doc.categories.forEach((cat) => {
+            doc.categories.forEach((cat) => {
 
-      if (
-        userText.includes(cat.toLowerCase())
-      ) {
-        score += 4;
-      }
+              if (
+                userText.includes(cat.toLowerCase())
+              ) {
+                score += 4;
+              }
 
-    });
-  }
+            });
+          }
 
-  // ======================
-  // products
-  // ======================
+          // ======================
+          // products
+          // ======================
 
-  if (Array.isArray(doc.products)) {
+          if (Array.isArray(doc.products)) {
 
-    doc.products.forEach((product) => {
+            doc.products.forEach((product) => {
 
-      const clean = product
-        .toLowerCase()
-        .replace("®", "");
+              const clean = product
+                .toLowerCase()
+                .replace("®", "");
 
-      if (userText.includes(clean)) {
-        score += 4;
-      }
+              if (userText.includes(clean)) {
+                score += 4;
+              }
 
-    });
-  }
+            });
+          }
 
-  // ======================
-  // lifePhase matching
-  // ======================
+          // ======================
+          // lifePhase matching
+          // ======================
 
-  if (
-    Array.isArray(doc.lifePhase) &&
-    Array.isArray(profile.lifePhase)
-  ) {
+          if (
+            Array.isArray(doc.lifePhase) &&
+            Array.isArray(profile.lifePhase)
+          ) {
 
-    const overlap =
-      doc.lifePhase.some((phase) =>
-        profile.lifePhase.includes(phase)
-      );
+            const overlap =
+              doc.lifePhase.some((phase) =>
+                profile.lifePhase.includes(phase)
+              );
 
-    if (overlap) {
-      score += 8;
-    }
-  }
+            if (overlap) {
+              score += 8;
+            }
+          }
 
-  // ======================
-  // gender matching
-  // ======================
+          // ======================
+          // gender matching
+          // ======================
 
-  if (
-    Array.isArray(doc.gender) &&
-    profile.gender
-  ) {
+          if (
+            Array.isArray(doc.gender) &&
+            profile.gender
+          ) {
 
-    if (
-      doc.gender.includes(profile.gender)
-    ) {
-      score += 8;
-    }
-  }
+            if (
+              doc.gender.includes(profile.gender)
+            ) {
+              score += 8;
+            }
+          }
 
-  // ======================
-  // keep relevant docs
-  // ======================
+          // ======================
+          // keep relevant docs
+          // ======================
 
-  if (score > 0) {
+          if (score > 0) {
 
-    relevantKnowledge.push({
-      score,
-      content: doc.content,
-      title: doc.title,
-      claimStatus: doc.claimStatus,
-    });
+            relevantKnowledge.push({
+              score,
+              content: doc.content,
+              title: doc.title,
+              claimStatus: doc.claimStatus,
+            });
 
-  }
+          }
 
-});
+        });
 
-// ======================
-// sort by best score
-// ======================
+        // ======================
+        // sort by best score
+        // ======================
 
-relevantKnowledge.sort(
-  (a, b) => b.score - a.score
-);
+        relevantKnowledge.sort(
+          (a, b) => b.score - a.score
+        );
 
-// ======================
-// build final context
-// ======================
+        // ======================
+        // build final context
+        // ======================
 
-const knowledgeText = relevantKnowledge
-  .slice(0, 5)
-  .map(
-    (k) =>
-      `Titel: ${k.title}\n${k.content}`
-  )
-  .join("\n\n")
-  .slice(0, 4000);
+        const knowledgeText = relevantKnowledge
+          .slice(0, 5)
+          .map(
+            (k) =>
+              `Titel: ${k.title}\n${k.content}`
+          )
+          .join("\n\n")
+          .slice(0, 4000);
 
-  const fertilityText =
-  typeof fertility === "string"
-    ? fertility
-    : JSON.stringify(fertility, null, 2);
+        const fertilityText =
+          typeof fertility === "string"
+            ? fertility
+            : JSON.stringify(fertility, null, 2);
 
-    console.log("=== PROFILE ===");
-console.log(JSON.stringify(profile, null, 2));
+        console.log("=== PROFILE ===");
+        console.log(JSON.stringify(profile, null, 2));
 
-console.log("=== FERTILITY ===");
-console.log(fertilityText);
+        console.log("=== FERTILITY ===");
+        console.log(fertilityText);
 
-console.log("=== RELEVANT KNOWLEDGE ===");
-console.log(JSON.stringify(relevantKnowledge, null, 2));
+        console.log("=== RELEVANT KNOWLEDGE ===");
+        console.log(JSON.stringify(relevantKnowledge, null, 2));
 
-console.log("=== KNOWLEDGE TEXT ===");
-console.log(knowledgeText);
+        console.log("=== KNOWLEDGE TEXT ===");
+        console.log(knowledgeText);
 
-const systemPrompt = `
+        const systemPrompt = `
 
 ${safetyRules
-  .map(rule => rule.content)
-  .join("\n")}
+            .map(rule => rule.content)
+            .join("\n")}
 
 
 
@@ -440,6 +440,11 @@ ${knowledgeText}
 
         const data = await response.json();
 
+
+        console.log("OPENAI RESPONSE:");
+        console.log(JSON.stringify(data, null, 2));
+
+
         const aiReply =
           data.choices?.[0]?.message?.content;
 
@@ -494,87 +499,87 @@ exports.checkSubscription = onRequest(
         let hasSubscription = false;
 
         try {
-// STEP 1 → Find Recharge customer
-const customerRes = await fetch(
-  `https://api.rechargeapps.com/customers?email=${email}`,
-  {
-    headers: {
-      "X-Recharge-Access-Token": process.env.RECHARGE_API_KEY,
-      "X-Recharge-Version": "2021-11",
-    },
-  }
-);
+          // STEP 1 → Find Recharge customer
+          const customerRes = await fetch(
+            `https://api.rechargeapps.com/customers?email=${email}`,
+            {
+              headers: {
+                "X-Recharge-Access-Token": process.env.RECHARGE_API_KEY,
+                "X-Recharge-Version": "2021-11",
+              },
+            }
+          );
 
 
-const customerData = await customerRes.json();
+          const customerData = await customerRes.json();
 
-const customer = customerData.customers?.[0];
+          const customer = customerData.customers?.[0];
 
-console.log("CUSTOMER FOUND:", customer);
+          console.log("CUSTOMER FOUND:", customer);
 
-if (!customer) {
-  console.log("No Recharge customer found");
-} else {
+          if (!customer) {
+            console.log("No Recharge customer found");
+          } else {
 
-  const subRes = await fetch(
-  `https://api.rechargeapps.com/subscriptions?customer_id=${customer.id}`,
-  {
-    headers: {
-  "X-Recharge-Access-Token": process.env.RECHARGE_API_KEY,
-  "X-Recharge-Version": "2021-11",
-},
-  }
-);
+            const subRes = await fetch(
+              `https://api.rechargeapps.com/subscriptions?customer_id=${customer.id}`,
+              {
+                headers: {
+                  "X-Recharge-Access-Token": process.env.RECHARGE_API_KEY,
+                  "X-Recharge-Version": "2021-11",
+                },
+              }
+            );
 
-          const subData = await subRes.json();
+            const subData = await subRes.json();
 
-          console.log("RAW RECHARGE:", JSON.stringify(subData));
+            console.log("RAW RECHARGE:", JSON.stringify(subData));
 
-const activeSubs = (subData.subscriptions || [])
-  .filter((s) => s.status?.toLowerCase() === "active");
+            const activeSubs = (subData.subscriptions || [])
+              .filter((s) => s.status?.toLowerCase() === "active");
 
-// 🧠 Split subscriptions by valid/invalid dates
-const withDate = activeSubs.filter((s) => s.next_charge_scheduled_at);
-const withoutDate = activeSubs.filter((s) => !s.next_charge_scheduled_at);
+            // 🧠 Split subscriptions by valid/invalid dates
+            const withDate = activeSubs.filter((s) => s.next_charge_scheduled_at);
+            const withoutDate = activeSubs.filter((s) => !s.next_charge_scheduled_at);
 
-// ✅ Sort only valid dates
-withDate.sort(
-  (a, b) =>
-    new Date(a.next_charge_scheduled_at) -
-    new Date(b.next_charge_scheduled_at)
-);
+            // ✅ Sort only valid dates
+            withDate.sort(
+              (a, b) =>
+                new Date(a.next_charge_scheduled_at) -
+                new Date(b.next_charge_scheduled_at)
+            );
 
-// 🎯 Pick best subscription
-const latest = withDate[0] || withoutDate[0] || null;
+            // 🎯 Pick best subscription
+            const latest = withDate[0] || withoutDate[0] || null;
 
-// 🧮 Calculate days until next charge
-let daysUntilNextCharge = null;
+            // 🧮 Calculate days until next charge
+            let daysUntilNextCharge = null;
 
-if (latest?.next_charge_scheduled_at) {
-  const now = new Date();
-  const next = new Date(latest.next_charge_scheduled_at);
+            if (latest?.next_charge_scheduled_at) {
+              const now = new Date();
+              const next = new Date(latest.next_charge_scheduled_at);
 
-  const diffTime = next - now;
-  daysUntilNextCharge = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-}
+              const diffTime = next - now;
+              daysUntilNextCharge = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+            }
 
-subscriptions = latest
-  ? [
-      {
-        id: latest.id,
-        productTitle: latest.product_title,
-        variantTitle: latest.variant_title,
-        status: "ACTIVE",
-        nextChargeDate: latest.next_charge_scheduled_at,
-        price: Number(latest.price || 0),
-        quantity: latest.quantity,
-        daysUntilNextCharge, // 👈 ADD THIS LINE
-        source: "recharge",
-      },
-    ]
-  : [];
+            subscriptions = latest
+              ? [
+                {
+                  id: latest.id,
+                  productTitle: latest.product_title,
+                  variantTitle: latest.variant_title,
+                  status: "ACTIVE",
+                  nextChargeDate: latest.next_charge_scheduled_at,
+                  price: Number(latest.price || 0),
+                  quantity: latest.quantity,
+                  daysUntilNextCharge, // 👈 ADD THIS LINE
+                  source: "recharge",
+                },
+              ]
+              : [];
 
-          hasActiveSub = subscriptions.length > 0;
+            hasActiveSub = subscriptions.length > 0;
           }
 
           console.log("ACTIVE SUBS:", subscriptions);
@@ -609,84 +614,84 @@ subscriptions = latest
           console.error("Shopify error:", e);
         }
 
-// ======================
-// 🎯 FINAL LOGIC (FIXED + ONBOARDING SUPPORT)
-// ======================
+        // ======================
+        // 🎯 FINAL LOGIC (FIXED + ONBOARDING SUPPORT)
+        // ======================
 
-// 🧠 determine final access
-hasSubscription = hasActiveSub || hasTag;
+        // 🧠 determine final access
+        hasSubscription = hasActiveSub || hasTag;
 
-console.log("FINAL ACCESS:", {
-  email,
-  hasActiveSub,
-  hasTag,
-  hasSubscription
-});
+        console.log("FINAL ACCESS:", {
+          email,
+          hasActiveSub,
+          hasTag,
+          hasSubscription
+        });
 
-// 🔥 update Firebase user
-const uid = req.body?.uid;
+        // 🔥 update Firebase user
+        const uid = req.body?.uid;
 
-if (!uid) {
-  return res.status(400).json({ error: "Missing uid" });
-}
+        if (!uid) {
+          return res.status(400).json({ error: "Missing uid" });
+        }
 
-await admin.firestore().collection("users").doc(uid).set(
-  {
-    isActive: hasSubscription,
+        await admin.firestore().collection("users").doc(uid).set(
+          {
+            isActive: hasSubscription,
 
-    activeSubscriptions: subscriptions.map((sub) => ({
-      subscriptionId: sub.id,
-      productTitle: sub.productTitle,
-      variantTitle: sub.variantTitle,
-      status: sub.status,
-      nextChargeDate: sub.nextChargeDate,
-      source: sub.source,
-    })),
+            activeSubscriptions: subscriptions.map((sub) => ({
+              subscriptionId: sub.id,
+              productTitle: sub.productTitle,
+              variantTitle: sub.variantTitle,
+              status: sub.status,
+              nextChargeDate: sub.nextChargeDate,
+              source: sub.source,
+            })),
 
-    updatedAt: new Date(),
-  },
-  { merge: true }
-);
+            updatedAt: new Date(),
+          },
+          { merge: true }
+        );
 
-// ✅ CASE 1: Recharge subscription exists
-if (hasActiveSub) {
-  return res.json({
-    hasSubscription: true,
-    subscriptions,
-    source: "recharge",
-  });
-}
+        // ✅ CASE 1: Recharge subscription exists
+        if (hasActiveSub) {
+          return res.json({
+            hasSubscription: true,
+            subscriptions,
+            source: "recharge",
+          });
+        }
 
-// 🟡 CASE 2: Shopify onboarding (FIRST MONTH)
-if (!hasActiveSub && hasTag) {
-  console.log("🟡 Shopify onboarding user");
+        // 🟡 CASE 2: Shopify onboarding (FIRST MONTH)
+        if (!hasActiveSub && hasTag) {
+          console.log("🟡 Shopify onboarding user");
 
-  subscriptions = [
-    {
-      id: "shopify-onboarding",
-      productTitle: "La Roar Subscription",
-      variantTitle: "Monthly",
-      status: "ACTIVE",
-      nextChargeDate: null,
-      price: null,
-      quantity: 1,
-      source: "shopify",
-    },
-  ];
+          subscriptions = [
+            {
+              id: "shopify-onboarding",
+              productTitle: "La Roar Subscription",
+              variantTitle: "Monthly",
+              status: "ACTIVE",
+              nextChargeDate: null,
+              price: null,
+              quantity: 1,
+              source: "shopify",
+            },
+          ];
 
-  return res.json({
-    hasSubscription: true,
-    subscriptions,
-    source: "shopify",
-  });
-}
+          return res.json({
+            hasSubscription: true,
+            subscriptions,
+            source: "shopify",
+          });
+        }
 
-// ❌ CASE 3: No subscription
-return res.json({
-  hasSubscription: false,
-  subscriptions: [],
-  source: "none",
-});
+        // ❌ CASE 3: No subscription
+        return res.json({
+          hasSubscription: false,
+          subscriptions: [],
+          source: "none",
+        });
 
       } catch (error) {
         console.error(error);
@@ -741,123 +746,123 @@ exports.updateAddress = onRequest(
           });
         }
 
-// 🔥 Get Recharge addresses separately
-const addressRes = await fetch(
-  `https://api.rechargeapps.com/addresses?customer_id=${customer.id}`,
-  {
-    headers: {
-      "X-Recharge-Access-Token": process.env.RECHARGE_API_KEY,
-      "X-Recharge-Version": "2021-11",
-    },
-  }
-);
+        // 🔥 Get Recharge addresses separately
+        const addressRes = await fetch(
+          `https://api.rechargeapps.com/addresses?customer_id=${customer.id}`,
+          {
+            headers: {
+              "X-Recharge-Access-Token": process.env.RECHARGE_API_KEY,
+              "X-Recharge-Version": "2021-11",
+            },
+          }
+        );
 
-const addressData = await addressRes.json();
+        const addressData = await addressRes.json();
 
-console.log("ADDRESS DATA:", JSON.stringify(addressData));
+        console.log("ADDRESS DATA:", JSON.stringify(addressData));
 
-const addressId = addressData.addresses?.[0]?.id;
+        const addressId = addressData.addresses?.[0]?.id;
 
-if (!addressId) {
-  return res.status(404).json({ error: "No address found" });
-}
+        if (!addressId) {
+          return res.status(404).json({ error: "No address found" });
+        }
 
-// 🔥 Update Recharge
-await fetch(
-  `https://api.rechargeapps.com/addresses/${addressId}`,
-  {
-    method: "PUT",
-    headers: {
-      "X-Recharge-Access-Token":
-        process.env.RECHARGE_API_KEY,
-      "X-Recharge-Version": "2021-11",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(address),
-  }
-);
+        // 🔥 Update Recharge
+        await fetch(
+          `https://api.rechargeapps.com/addresses/${addressId}`,
+          {
+            method: "PUT",
+            headers: {
+              "X-Recharge-Access-Token":
+                process.env.RECHARGE_API_KEY,
+              "X-Recharge-Version": "2021-11",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(address),
+          }
+        );
 
-// 🔥 Shopify sync
-const shopRes = await fetch(
-  `https://la-roar.myshopify.com/admin/api/2024-01/customers/search.json?query=email:${email}`,
-  {
-    headers: {
-      "X-Shopify-Access-Token":
-        process.env.SHOPIFY_API_KEY,
-    },
-  }
-);
+        // 🔥 Shopify sync
+        const shopRes = await fetch(
+          `https://la-roar.myshopify.com/admin/api/2024-01/customers/search.json?query=email:${email}`,
+          {
+            headers: {
+              "X-Shopify-Access-Token":
+                process.env.SHOPIFY_API_KEY,
+            },
+          }
+        );
 
-const shopData = await shopRes.json();
+        const shopData = await shopRes.json();
 
-console.log(
-  "SHOPIFY SEARCH:",
-  JSON.stringify(shopData)
-);
+        console.log(
+          "SHOPIFY SEARCH:",
+          JSON.stringify(shopData)
+        );
 
-const shopCustomer =
-  shopData.customers?.[0];
+        const shopCustomer =
+          shopData.customers?.[0];
 
-console.log(
-  "SHOPIFY CUSTOMER:",
-  JSON.stringify(shopCustomer)
-);
+        console.log(
+          "SHOPIFY CUSTOMER:",
+          JSON.stringify(shopCustomer)
+        );
 
-// 🌍 Country codes
-const countryMap = {
-  Denmark: "DK",
-  Sweden: "SE",
-  Norway: "NO",
-  Germany: "DE",
-};
+        // 🌍 Country codes
+        const countryMap = {
+          Denmark: "DK",
+          Sweden: "SE",
+          Norway: "NO",
+          Germany: "DE",
+        };
 
-const countryCode =
-  countryMap[address.country] || "";
+        const countryCode =
+          countryMap[address.country] || "";
 
-if (shopCustomer) {
+        if (shopCustomer) {
 
-  const updatePayload = {
-    customer: {
-      id: shopCustomer.id,
-      addresses: [
-        {
-          id: shopCustomer.default_address?.id,
-          address1: address.address1,
-          address2: address.address2 || "",
-          city: address.city,
-          zip: address.zip,
-         country: address.country,
-          country_code: countryCode,
-        },
-      ],
-    },
-  };
+          const updatePayload = {
+            customer: {
+              id: shopCustomer.id,
+              addresses: [
+                {
+                  id: shopCustomer.default_address?.id,
+                  address1: address.address1,
+                  address2: address.address2 || "",
+                  city: address.city,
+                  zip: address.zip,
+                  country: address.country,
+                  country_code: countryCode,
+                },
+              ],
+            },
+          };
 
-  console.log(
-    "SHOPIFY UPDATE PAYLOAD:",
-    JSON.stringify(updatePayload)
-  );
+          console.log(
+            "SHOPIFY UPDATE PAYLOAD:",
+            JSON.stringify(updatePayload)
+          );
 
-  const updateRes = await fetch(
-    `https://la-roar.myshopify.com/admin/api/2024-01/customers/${shopCustomer.id}.json`,
-    {
-      method: "PUT",
-      headers: {
-        "X-Shopify-Access-Token":
-          process.env.SHOPIFY_API_KEY,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(updatePayload),
-    }
-  );
+          const updateRes = await fetch(
+            `https://la-roar.myshopify.com/admin/api/2024-01/customers/${shopCustomer.id}.json`,
+            {
+              method: "PUT",
+              headers: {
+                "X-Shopify-Access-Token":
+                  process.env.SHOPIFY_API_KEY,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(updatePayload),
+            }
+          );
 
-  const updateData = await updateRes.json();
+          const updateData = await updateRes.json();
 
-  console.log(
-    "SHOPIFY UPDATE RESPONSE:",
-    JSON.stringify(updateData)
-  );
-}
+          console.log(
+            "SHOPIFY UPDATE RESPONSE:",
+            JSON.stringify(updateData)
+          );
+        }
         return res.json({
           success: true,
         });
@@ -916,7 +921,7 @@ exports.getUserProfile = onRequest(
           email: customer.email,
           phone: customer.phone,
           address: address
-          ? {
+            ? {
               address1: address.address1,
               address2: address.address2,
               city: address.city,
@@ -1222,6 +1227,6 @@ exports.onJournalUpdated = onDocumentWritten(
   }
 );
 
-      // =======================
-      // this is the end of the code
-      // =======================
+// =======================
+// this is the end of the code
+// =======================
