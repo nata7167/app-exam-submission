@@ -1247,5 +1247,97 @@ exports.onJournalUpdated = onDocumentWritten(
 );
 
 // =======================
+// 🔄 CHANGE PRODUCT
+// =======================
+
+exports.changeProduct = onRequest(
+  {
+    region: "europe-west1",
+    secrets: ["RECHARGE_API_KEY"],
+  },
+  async (req, res) => {
+    cors(req, res, async () => {
+
+      try {
+
+        const {
+          subscriptionId,
+          variantId,
+          productId,
+        } = req.body;
+
+        if (
+          !subscriptionId ||
+          !variantId ||
+          !productId
+        ) {
+          return res.status(400).json({
+            error:
+              "Missing subscriptionId, variantId or productId",
+          });
+        }
+
+        console.log(
+          "CHANGE PRODUCT:",
+          {
+            subscriptionId,
+            variantId,
+            productId,
+          }
+        );
+
+        // 🔥 Update Recharge subscription
+        const updateRes = await fetch(
+          `https://api.rechargeapps.com/subscriptions/${subscriptionId}`,
+          {
+            method: "PUT",
+            headers: {
+              "X-Recharge-Access-Token":
+                process.env.RECHARGE_API_KEY,
+              "X-Recharge-Version": "2021-11",
+              "Content-Type":
+                "application/json",
+            },
+
+            body: JSON.stringify({
+              external_product_id: {
+                ecommerce: productId,
+              },
+
+              external_variant_id: {
+                ecommerce: variantId,
+              },
+            }),
+          }
+        );
+
+        const updateData =
+          await updateRes.json();
+
+        console.log(
+          "CHANGE PRODUCT RESPONSE:",
+          JSON.stringify(updateData)
+        );
+
+        return res.json({
+          success: true,
+          subscription: updateData,
+        });
+
+      } catch (error) {
+
+        console.error(error);
+
+        return res.status(500).json({
+          error: error.message,
+        });
+
+      }
+
+    });
+  }
+);
+
+// =======================
 // this is the end of the code
 // =======================
