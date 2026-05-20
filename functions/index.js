@@ -104,6 +104,43 @@ knowledgeCache = allDocs;
   return knowledgeCache;
 }
 
+
+async function getSafetyRules() {
+  const now = Date.now();
+
+  // cache for 10 minutes
+  if (
+    safetyRulesCache.length > 0 &&
+    now - safetyRulesLastFetch < 1000 * 60 * 10
+  ) {
+    return safetyRulesCache;
+  }
+
+  try {
+    const snap = await admin
+      .firestore()
+      .collection("safety_rules")
+      .get();
+
+    safetyRulesCache = snap.docs
+      .map(doc => doc.data())
+      .filter(rule =>
+        rule.allowedForAI === true
+      );
+
+    safetyRulesLastFetch = now;
+
+    return safetyRulesCache;
+
+  } catch (error) {
+    console.error("Failed loading safety rules:", error);
+
+    safetyRulesCache = [];
+    return [];
+  }
+}
+
+
 // =======================
 // 🤖 AI FUNCTION
 // =======================
@@ -134,6 +171,8 @@ exports.askAI = onRequest(
         }
 
 const knowledgeDocs = await getKnowledge();
+
+const safetyRules = await getSafetyRules();
 
 const userText = userMessage.toLowerCase();
 
@@ -301,6 +340,11 @@ console.log("=== KNOWLEDGE TEXT ===");
 console.log(knowledgeText);
 
 const systemPrompt = `
+
+${safetyRules
+  .map(rule => rule.content)
+  .join("\n")}
+
 
 
 Du er Sophie fra La Roar 🤍
