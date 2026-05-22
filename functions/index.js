@@ -343,6 +343,7 @@ exports.askAI = onRequest(
         console.log("=== KNOWLEDGE TEXT ===");
         console.log(knowledgeText);
 
+
         const systemPrompt = `
 
 ${safetyRules
