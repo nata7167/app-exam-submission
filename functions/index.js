@@ -1343,5 +1343,99 @@ exports.changeProduct = onRequest(
 );
 
 // =======================
+// 🔄 ONBOARDING QUIZ
+// =======================
+
+// =========================================================================
+// ONBOARDING QUIZ / AI PERSONALIZATION FUNCTION (SIKKER VERSION)
+// =========================================================================
+exports.submitQuiz = onRequest(
+  {
+    region: "europe-west1",
+    secrets: ["OPENAI_API_KEY"],
+  },
+  async (req, res) => {
+    cors(req, res, async () => {
+      try {
+        if (req.method !== "POST") {
+          return res.status(405).send("Method Not Allowed");
+        }
+
+        const { userId, quizResponses } = req.body;
+
+        if (!userId || !quizResponses || !Array.isArray(quizResponses)) {
+          return res.status(400).json({ error: "Manglende userId eller quizResponses" });
+        }
+
+        console.log(`--- NY ONBOARDING QUIZ MODTAGET FOR BRUGER: ${userId} ---`);
+
+        // 1. Formatér svar til tekst
+        let formattedAnswers = "";
+        quizResponses.forEach((item) => {
+          formattedAnswers += `- Spørgsmål (ID: ${item.questionId}): Brugeren svarede: "${item.answer}"\n`;
+        });
+
+        // 2. Kald OpenAI via et råt fetch-kald (så vi ikke skal installere pakker)
+        const openAiResponse = await fetch("https://openai.com", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`
+          },
+          body: JSON.stringify({
+            model: "gpt-4o",
+            messages: [
+              { 
+                role: "system", 
+                content: "Du er en AI-ekspert for La Roar. Din opgave er at analysere brugerens quiz-svar og lave et kortfattet, personligt resumé/profil af brugerens behov, mål og situation på dansk. Dette resumé vil blive gemt på brugeren og brugt til at tilpasse fremtidige chat-svar." 
+              },
+              { 
+                role: "user", 
+                content: `Her er brugerens svar på vores onboardingsquiz:\n\n${formattedAnswers}\nLav et personligt resumé baseret på dette.` 
+              }
+            ],
+            temperature: 0.5
+          })
+        });
+
+        const openAiData = await openAiResponse.json();
+        
+        if (!openAiData.choices || openAiData.choices.length === 0) {
+          throw new Error("Fejl i svar fra OpenAI API");
+        }
+
+        const aiProfileSummary = openAiData.choices[0].message.content;
+
+        // 3. Opdater udelukkende denne ene brugers dokument i Firestore
+        await admin
+          .firestore()
+          .collection("users")
+          .doc(userId)
+          .update({
+            quizResponses: quizResponses,       
+            profile_summary: aiProfileSummary,  
+            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+          });
+
+        console.log(`AI-profil opdateret for bruger: ${userId}`);
+
+        return res.status(200).json({ 
+          success: true, 
+          message: "Quiz gemt og AI profil opdateret!",
+          summary: aiProfileSummary 
+        });
+
+      } catch (error) {
+        console.error("Fejl i submitQuiz function:", error);
+        return res.status(500).json({ error: error.message });
+      }
+    });
+  }
+);
+
+
+
+
+// =======================
 // this is the end of the code
 // =======================
