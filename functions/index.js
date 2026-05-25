@@ -324,24 +324,24 @@ exports.askAI = onRequest(
               `Titel: ${k.title}\n${k.content}`
           )
           .join("\n\n")
-          .slice(0, 4000);
+          .slice(0, 1800);
 
         const fertilityText =
           typeof fertility === "string"
             ? fertility
             : JSON.stringify(fertility, null, 2);
 
-        console.log("=== PROFILE ===");
-        console.log(JSON.stringify(profile, null, 2));
+        
 
         console.log("=== FERTILITY ===");
         console.log(fertilityText);
 
-        console.log("=== RELEVANT KNOWLEDGE ===");
-        console.log(JSON.stringify(relevantKnowledge, null, 2));
+        
 
-        console.log("=== KNOWLEDGE TEXT ===");
-        console.log(knowledgeText);
+        
+
+
+        
 
 
         const systemPrompt = `
@@ -423,7 +423,7 @@ Brug relevant brugerdata og relevant viden fra systemet aktivt.
 Relevant viden fra La Roar biblioteket:
 
 Brugerprofil:
-${JSON.stringify(profile, null, 2)}
+${profile.fertility_summary || ""}
 
 Fertilitetsdata:
 ${fertilityText}
@@ -462,7 +462,6 @@ ${knowledgeText}
 
 
         console.log("OPENAI RESPONSE:");
-        console.log(JSON.stringify(data, null, 2));
 
 
         const aiReply =
@@ -1376,25 +1375,44 @@ exports.submitQuiz = onRequest(
         });
 
         // 2. Kald OpenAI via et råt fetch-kald (så vi ikke skal installere pakker)
-        const openAiResponse = await fetch("https://openai.com", {
+        const openAiResponse = await fetch("https://api.openai.com/v1/chat/completions", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`
           },
           body: JSON.stringify({
-            model: "gpt-4o",
-            messages: [
+            model: "gpt-4o-mini",
+              max_tokens: 60,
+              temperature: 0.2,
+
+              messages: [
               { 
                 role: "system", 
-                content: "Du er en AI-ekspert for La Roar. Din opgave er at analysere brugerens quiz-svar og lave et kortfattet, personligt resumé/profil af brugerens behov, mål og situation på dansk. Dette resumé vil blive gemt på brugeren og brugt til at tilpasse fremtidige chat-svar." 
+                content: `
+                Lav en ultra-kort fertilitetsprofil på dansk.
+
+                Regler:
+                - max 40 ord
+                - ingen fyld
+                - kun vigtigste information
+                - fokus på:
+                  fertilitet
+                  hormoner
+                  symptomer
+                  mål
+                  livsstil
+                  følelsesmæssig tilstand
+
+                Eksempel:
+                "Kvinde med fertilitetsønske, stress, lav energi og fokus på hormonbalance samt bedre søvn."
+                `
               },
               { 
                 role: "user", 
-                content: `Her er brugerens svar på vores onboardingsquiz:\n\n${formattedAnswers}\nLav et personligt resumé baseret på dette.` 
+                content: formattedAnswers
               }
             ],
-            temperature: 0.5
           })
         });
 
@@ -1413,7 +1431,7 @@ exports.submitQuiz = onRequest(
           .doc(userId)
           .update({
             quizResponses: quizResponses,       
-            profile_summary: aiProfileSummary,  
+            fertility_summary: aiProfileSummary,
             updatedAt: admin.firestore.FieldValue.serverTimestamp()
           });
 
