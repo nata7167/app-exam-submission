@@ -423,7 +423,7 @@ Brug relevant brugerdata og relevant viden fra systemet aktivt.
 Relevant viden fra La Roar biblioteket:
 
 Brugerprofil:
-${profile.fertility_summary || ""}
+${profile.general_summary || ""}
 
 Fertilitetsdata:
 ${fertilityText}
@@ -1431,7 +1431,7 @@ exports.submitQuiz = onRequest(
           .doc(userId)
           .update({
             quizResponses: quizResponses,       
-            fertility_summary: aiProfileSummary,
+            general_summary: aiProfileSummary,
             updatedAt: admin.firestore.FieldValue.serverTimestamp()
           });
 
