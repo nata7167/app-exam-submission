@@ -1054,6 +1054,38 @@ exports.pauseSubscription = onRequest(
 
         const subData = await subRes.json();
 
+const subscription = subData.subscription;
+
+// =======================
+// 🔥 CHECK SKIP LIMIT
+// =======================
+
+const db = admin.firestore();
+
+const skipRef = db
+  .collection("subscription_skips")
+  .doc(String(subscriptionId));
+
+const skipDoc = await skipRef.get();
+
+const skipData = skipDoc.exists
+  ? skipDoc.data()
+  : {};
+
+let skipCount = skipData.skipCount || 0;
+
+// ❌ Block after 3 skips
+if (skipCount >= 3) {
+
+  return res.status(400).json({
+    error:
+      "Maximum 3 skips reached. User must receive an order before skipping again.",
+  });
+
+}
+
+
+
         console.log(
           "CURRENT SUB:",
           JSON.stringify(subData)
@@ -1099,6 +1131,25 @@ exports.pauseSubscription = onRequest(
 
         const updateData =
           await updateRes.json();
+
+        // ❌ Recharge failed
+if (!updateRes.ok) {
+
+  console.error(updateData);
+
+  return res.status(500).json({
+    error: "Failed to skip subscription",
+  });
+
+}
+
+// ✅ ONLY NOW increase skip count
+skipCount += 1;
+
+await skipRef.set({
+  skipCount,
+  updatedAt: new Date(),
+}, { merge: true });
 
         console.log(
           "UPDATE RESPONSE:",
@@ -1450,7 +1501,6 @@ exports.submitQuiz = onRequest(
     });
   }
 );
-
 
 
 
