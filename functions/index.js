@@ -516,7 +516,8 @@ exports.checkSubscription = onRequest(
         let subscriptions = [];
         let hasActiveSub = false;
         let hasSubscription = false;
-        
+        let allowsPartner = false;
+        let partnerSlots = 0;
 
         try {
           // STEP 1 → Find Recharge customer
@@ -614,6 +615,38 @@ exports.checkSubscription = onRequest(
             hasActiveSub = subscriptions.length > 0;
           }
 
+          // ======================
+// 🤝 LOAD PRODUCT CONFIG
+// ======================
+
+if (subscriptions.length > 0) {
+
+  const firstSub = subscriptions[0];
+
+  const productSnap = await admin
+    .firestore()
+    .collection("subscriptionProducts")
+    .where(
+      "variantId",
+      "==",
+      String(firstSub.variantId)
+    )
+    .limit(1)
+    .get();
+
+  if (!productSnap.empty) {
+
+    const productData =
+      productSnap.docs[0].data();
+
+    allowsPartner =
+      productData.allowsPartner || false;
+
+    partnerSlots =
+      productData.partnerSlots || 0;
+  }
+}
+
           console.log("ACTIVE SUBS:", subscriptions);
 
         } catch (e) {
@@ -651,7 +684,7 @@ exports.checkSubscription = onRequest(
         // ======================
 
         // 🧠 determine final access
-        hasSubscription = hasActiveSub || hasTag;
+        hasSubscription = hasActiveSub;
 
         console.log("FINAL ACCESS:", {
           email,
@@ -693,39 +726,22 @@ exports.checkSubscription = onRequest(
           },
           { merge: true }
         );
+// ✅ CASE 1: Recharge subscription exists
+if (hasActiveSub) {
 
-        // ✅ CASE 1: Recharge subscription exists
-        if (hasActiveSub) {
-          return res.json({
-            hasSubscription: true,
-            subscriptions,
-            source: "recharge",
-          });
-        }
+  return res.json({
+    hasSubscription: true,
+    subscriptions,
+    source: "recharge",
 
-        // 🟡 CASE 2: Shopify onboarding (FIRST MONTH)
-        if (!hasActiveSub && hasTag) {
-          console.log("🟡 Shopify onboarding user");
+    allowsPartner,
+    partnerSlots,
+  });
 
-          subscriptions = [
-            {
-              id: "shopify-onboarding",
-              productTitle: "La Roar Subscription",
-              variantTitle: "Monthly",
-              status: "ACTIVE",
-              nextChargeDate: null,
-              price: null,
-              quantity: 1,
-              source: "shopify",
-            },
-          ];
+}
 
-          return res.json({
-            hasSubscription: true,
-            subscriptions,
-            source: "shopify",
-          });
-        }
+
+
 
 // ======================
 // 🤝 CHECK PARTNER ACCESS
