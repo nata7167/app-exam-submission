@@ -557,46 +557,58 @@ exports.checkSubscription = onRequest(
             const activeSubs = (subData.subscriptions || [])
               .filter((s) => s.status?.toLowerCase() === "active");
 
-            // 🧠 Split subscriptions by valid/invalid dates
-            const withDate = activeSubs.filter((s) => s.next_charge_scheduled_at);
-            const withoutDate = activeSubs.filter((s) => !s.next_charge_scheduled_at);
+            subscriptions = activeSubs.map((sub) => {
 
-            // ✅ Sort only valid dates
-            withDate.sort(
-              (a, b) =>
-                new Date(a.next_charge_scheduled_at) -
-                new Date(b.next_charge_scheduled_at)
-            );
+              // 🧮 Calculate days until next charge
+              let daysUntilNextCharge = null;
 
-            // 🎯 Pick best subscription
-            const latest = withDate[0] || withoutDate[0] || null;
+              if (sub.next_charge_scheduled_at) {
 
-            // 🧮 Calculate days until next charge
-            let daysUntilNextCharge = null;
+                const now = new Date();
 
-            if (latest?.next_charge_scheduled_at) {
-              const now = new Date();
-              const next = new Date(latest.next_charge_scheduled_at);
+                const next = new Date(
+                  sub.next_charge_scheduled_at
+                );
 
-              const diffTime = next - now;
-              daysUntilNextCharge = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-            }
+                const diffTime = next - now;
 
-            subscriptions = latest
-              ? [
-                {
-                  id: latest.id,
-                  productTitle: latest.product_title,
-                  variantTitle: latest.variant_title,
-                  status: "ACTIVE",
-                  nextChargeDate: latest.next_charge_scheduled_at,
-                  price: Number(latest.price || 0),
-                  quantity: latest.quantity,
-                  daysUntilNextCharge, // 👈 ADD THIS LINE
-                  source: "recharge",
-                },
-              ]
-              : [];
+                daysUntilNextCharge = Math.ceil(
+                  diffTime / (1000 * 60 * 60 * 24)
+                );
+              }
+
+              return {
+
+                id: sub.id,
+
+                // 🔥 ADD PRODUCT IDS
+                productId:
+                  sub.external_product_id?.ecommerce ||
+                  sub.shopify_product_id,
+
+                variantId:
+                  sub.external_variant_id?.ecommerce ||
+                  sub.shopify_variant_id,
+
+                productTitle: sub.product_title,
+
+                variantTitle: sub.variant_title,
+
+                status: "ACTIVE",
+
+                nextChargeDate:
+                  sub.next_charge_scheduled_at,
+
+                price: Number(sub.price || 0),
+
+                quantity: sub.quantity,
+
+                daysUntilNextCharge,
+
+                source: "recharge",
+              };
+
+            });
 
             hasActiveSub = subscriptions.length > 0;
           }
@@ -658,14 +670,23 @@ exports.checkSubscription = onRequest(
           {
             isActive: hasSubscription,
 
-            activeSubscriptions: subscriptions.map((sub) => ({
-              subscriptionId: sub.id,
-              productTitle: sub.productTitle,
-              variantTitle: sub.variantTitle,
-              status: sub.status,
-              nextChargeDate: sub.nextChargeDate,
-              source: sub.source,
-            })),
+          activeSubscriptions: subscriptions.map((sub) => ({
+            subscriptionId: sub.id,
+
+            // 🔥 SAVE IDS
+            productId: sub.productId,
+            variantId: sub.variantId,
+
+            productTitle: sub.productTitle,
+
+            variantTitle: sub.variantTitle,
+
+            status: sub.status,
+
+            nextChargeDate: sub.nextChargeDate,
+
+            source: sub.source,
+          })),
 
             updatedAt: new Date(),
           },
@@ -705,12 +726,108 @@ exports.checkSubscription = onRequest(
           });
         }
 
-        // ❌ CASE 3: No subscription
-        return res.json({
-          hasSubscription: false,
-          subscriptions: [],
-          source: "none",
-        });
+// ======================
+// 🤝 CHECK PARTNER ACCESS
+// ======================
+
+const partnerSnap =
+  await admin
+    .firestore()
+    .collection(
+      "partnerConnections"
+    )
+    .where(
+      "partnerUserId",
+      "==",
+      uid
+    )
+    .where(
+      "active",
+      "==",
+      true
+    )
+    .limit(1)
+    .get();
+
+if (!partnerSnap.empty) {
+
+  const partnerData =
+    partnerSnap.docs[0].data();
+
+  const primaryUserDoc =
+    await admin
+      .firestore()
+      .collection("users")
+      .doc(
+        partnerData.primaryUserId
+      )
+      .get();
+
+  if (primaryUserDoc.exists) {
+
+    const primaryUserData =
+      primaryUserDoc.data();
+
+    const inheritedSubscriptions =
+      primaryUserData
+        .activeSubscriptions || [];
+
+    // 🔍 Find matching subscription
+    const matchingSubscription =
+      inheritedSubscriptions.find(
+        (sub) =>
+          String(
+            sub.subscriptionId
+          ) ===
+          String(
+            partnerData.subscriptionId
+          )
+      );
+
+    // ✅ ACTIVE → inherit access
+    if (
+      matchingSubscription &&
+      matchingSubscription.status ===
+        "ACTIVE"
+    ) {
+
+      return res.json({
+
+        hasSubscription: true,
+
+        inherited: true,
+
+        source:
+          "partner_connection",
+
+        subscriptions: [
+          matchingSubscription,
+        ],
+      });
+
+    }
+
+    // 🧹 CLEAN DEAD CONNECTION
+    await admin
+      .firestore()
+      .collection(
+        "partnerConnections"
+      )
+      .doc(
+        partnerSnap.docs[0].id
+      )
+      .delete();
+
+  }
+
+}
+
+// ❌ CASE 3: No subscription
+return res.json({
+  hasSubscription: false,
+  subscriptions: [],
+  source: "none",
+});
 
       } catch (error) {
         console.error(error);
@@ -1503,6 +1620,494 @@ exports.submitQuiz = onRequest(
 );
 
 
+
+// =======================
+// 🤝 GENERATE PARTNER INVITE
+// =======================
+
+exports.generatePartnerInvite = onRequest(
+  {
+    region: "europe-west1",
+  },
+
+  async (req, res) => {
+
+    cors(req, res, async () => {
+
+      try {
+
+        const {
+          uid,
+          subscriptionId,
+        } = req.body;
+
+        if (!uid || !subscriptionId) {
+
+          return res.status(400).json({
+            error:
+              "Missing uid or subscriptionId",
+          });
+
+        }
+
+        const db = admin.firestore();
+
+        // ======================
+        // 🔍 GET USER
+        // ======================
+
+        const userDoc = await db
+          .collection("users")
+          .doc(uid)
+          .get();
+
+        if (!userDoc.exists) {
+
+          return res.status(404).json({
+            error: "User not found",
+          });
+
+        }
+
+        const userData = userDoc.data();
+
+        const subscriptions =
+          userData.activeSubscriptions || [];
+
+        // ======================
+        // 🔍 FIND SUBSCRIPTION
+        // ======================
+
+        const subscription =
+          subscriptions.find(
+            (sub) =>
+              String(sub.subscriptionId) ===
+              String(subscriptionId)
+          );
+
+        if (!subscription) {
+
+          return res.status(404).json({
+            error:
+              "Subscription not found",
+          });
+
+        }
+
+        // ======================
+        // 🔍 FIND PRODUCT
+        // ======================
+
+        const productSnap = await db
+          .collection("subscriptionProducts")
+          .where(
+            "productId",
+            "==",
+            subscription.productId
+          )
+          .limit(1)
+          .get();
+
+        if (productSnap.empty) {
+
+          return res.status(404).json({
+            error: "Product not found",
+          });
+
+        }
+
+        const product =
+          productSnap.docs[0].data();
+
+        // ======================
+        // 🚫 PARTNER NOT ALLOWED
+        // ======================
+
+        if (
+          product.allowsPartner !== true
+        ) {
+
+          return res.status(403).json({
+            error:
+              "Product does not allow partners",
+          });
+
+        }
+
+        // ======================
+        // 🔍 COUNT CONNECTED PARTNERS
+        // ======================
+
+        const partnerSnap =
+          await db
+            .collection("partnerConnections")
+            .where(
+              "subscriptionId",
+              "==",
+              Number(subscriptionId)
+            )
+            .get();
+
+        const currentPartners =
+          partnerSnap.size;
+
+        const maxPartners =
+          product.partnerSlots || 1;
+
+        // ======================
+        // 🚫 MAX PARTNERS REACHED
+        // ======================
+
+        if (
+          currentPartners >= maxPartners
+        ) {
+
+          return res.status(400).json({
+            error:
+              "Maximum partners reached",
+          });
+
+        }
+
+        // ======================
+        // 🎲 GENERATE CODE
+        // ======================
+
+        const code =
+          Math.random()
+            .toString(36)
+            .substring(2, 8)
+            .toUpperCase();
+
+        // ======================
+        // 💾 SAVE CODE
+        // ======================
+
+        await db
+          .collection("codes")
+          .doc(code)
+          .set({
+
+            type: "partner_invite",
+
+            code,
+
+            subscriptionId:
+              Number(subscriptionId),
+
+            productId:
+              subscription.productId,
+
+            createdBy: uid,
+
+            active: true,
+
+            isUsed: false,
+
+            createdAt: new Date(),
+
+            expiresAt:
+              new Date(
+                Date.now() +
+                1000 * 60 * 60 * 24 * 7
+              ),
+          });
+
+        // ======================
+        // ✅ RETURN CODE
+        // ======================
+
+        return res.json({
+          success: true,
+          code,
+        });
+
+      } catch (error) {
+
+        console.error(error);
+
+        return res.status(500).json({
+          error: error.message,
+        });
+
+      }
+
+    });
+
+  }
+);
+
+// =======================
+// 🤝 REDEEM PARTNER CODE
+// =======================
+
+exports.redeemPartnerCode = onRequest(
+  {
+    region: "europe-west1",
+  },
+
+  async (req, res) => {
+
+    cors(req, res, async () => {
+
+      try {
+
+        const {
+          uid,
+          code,
+        } = req.body;
+
+        if (!uid || !code) {
+
+          return res.status(400).json({
+            error:
+              "Missing uid or code",
+          });
+
+        }
+
+        const db = admin.firestore();
+
+        // ======================
+        // 🔍 GET CODE
+        // ======================
+
+        const codeDoc = await db
+          .collection("codes")
+          .doc(code)
+          .get();
+
+        if (!codeDoc.exists) {
+
+          return res.status(404).json({
+            error: "Invalid code",
+          });
+
+        }
+
+        const codeData =
+          codeDoc.data();
+
+        // ======================
+        // 🚫 CODE INACTIVE
+        // ======================
+
+        if (
+          codeData.active !== true
+        ) {
+
+          return res.status(400).json({
+            error: "Code inactive",
+          });
+
+        }
+
+        // ======================
+        // 🚫 CODE USED
+        // ======================
+
+        if (
+          codeData.isUsed === true
+        ) {
+
+          return res.status(400).json({
+            error:
+              "Code already used",
+          });
+
+        }
+
+        // ======================
+        // 🚫 CODE EXPIRED
+        // ======================
+
+        const now = new Date();
+
+        const expiresAt =
+          codeData.expiresAt.toDate();
+
+        if (expiresAt < now) {
+
+          return res.status(400).json({
+            error: "Code expired",
+          });
+
+        }
+
+        // ======================
+        // 🚫 USER CONNECTING TO SELF
+        // ======================
+
+        if (
+          codeData.createdBy === uid
+        ) {
+
+          return res.status(400).json({
+            error:
+              "Cannot connect to yourself",
+          });
+
+        }
+
+        // ======================
+        // 🔍 GET PRODUCT
+        // ======================
+
+        const productSnap =
+          await db
+            .collection(
+              "subscriptionProducts"
+            )
+            .where(
+              "productId",
+              "==",
+              codeData.productId
+            )
+            .limit(1)
+            .get();
+
+        if (productSnap.empty) {
+
+          return res.status(404).json({
+            error:
+              "Product not found",
+          });
+
+        }
+
+        const product =
+          productSnap.docs[0].data();
+
+        // ======================
+        // 🔍 COUNT PARTNERS
+        // ======================
+
+        const partnerSnap =
+          await db
+            .collection(
+              "partnerConnections"
+            )
+            .where(
+              "subscriptionId",
+              "==",
+              codeData.subscriptionId
+            )
+            .get();
+
+        const currentPartners =
+          partnerSnap.size;
+
+        const maxPartners =
+          product.partnerSlots || 1;
+
+        // ======================
+        // 🚫 MAX PARTNERS REACHED
+        // ======================
+
+        if (
+          currentPartners >= maxPartners
+        ) {
+
+          return res.status(400).json({
+            error:
+              "Maximum partners reached",
+          });
+
+        }
+
+        // ======================
+        // 🚫 USER ALREADY PARTNER
+        // ======================
+
+        const existingPartner =
+          await db
+            .collection(
+              "partnerConnections"
+            )
+            .where(
+              "partnerUserId",
+              "==",
+              uid
+            )
+            .limit(1)
+            .get();
+
+        if (!existingPartner.empty) {
+
+          return res.status(400).json({
+            error:
+              "User already connected",
+          });
+
+        }
+
+        // ======================
+        // 💾 CREATE CONNECTION
+        // ======================
+
+        await db
+          .collection(
+            "partnerConnections"
+          )
+          .add({
+
+            subscriptionId:
+              codeData.subscriptionId,
+
+            productId:
+              codeData.productId,
+
+            primaryUserId:
+              codeData.createdBy,
+
+            partnerUserId: uid,
+
+            createdAt: new Date(),
+
+            active: true,
+          });
+
+        // ======================
+        // ✅ MARK CODE USED
+        // ======================
+
+        await db
+          .collection("codes")
+          .doc(code)
+          .update({
+
+            isUsed: true,
+          });
+
+        // ======================
+        // ✅ SUCCESS
+        // ======================
+
+        return res.json({
+
+          success: true,
+
+          subscriptionId:
+            codeData.subscriptionId,
+
+          productId:
+            codeData.productId,
+        });
+
+      } catch (error) {
+
+        console.error(error);
+
+        return res.status(500).json({
+          error: error.message,
+        });
+
+      }
+
+    });
+
+  }
+);
 
 // =======================
 // this is the end of the code
