@@ -180,6 +180,16 @@ exports.askAI = onRequest(
 
         const userText = userMessage.toLowerCase();
 
+        const profileMemory = `
+        ${profile.general_summary || ""}
+        ${profile.profile_summary || ""}
+        `.toLowerCase();
+
+        const combinedText = `
+        ${userText}
+        ${profileMemory}
+        `;
+
         const relevantKnowledge = [];
 
         knowledgeDocs.forEach((doc) => {
@@ -208,11 +218,11 @@ exports.askAI = onRequest(
 
             doc.retrievalTags.forEach((tag) => {
 
-              if (
-                userText.includes(tag.toLowerCase())
-              ) {
-                score += 8;
-              }
+          if (
+            combinedText.includes(tag.toLowerCase())
+          ) {
+            score += 8;
+          }
 
             });
           }
@@ -226,10 +236,10 @@ exports.askAI = onRequest(
             doc.categories.forEach((cat) => {
 
               if (
-                userText.includes(cat.toLowerCase())
-              ) {
-                score += 4;
-              }
+              combinedText.includes(cat.toLowerCase())
+                ) {
+                  score += 4;
+                }
 
             });
           }
@@ -246,9 +256,9 @@ exports.askAI = onRequest(
                 .toLowerCase()
                 .replace("®", "");
 
-              if (userText.includes(clean)) {
-                score += 4;
-              }
+              if (combinedText.includes(clean)) {
+              score += 4;
+               }
 
             });
           }
@@ -341,7 +351,8 @@ exports.askAI = onRequest(
         
 
 
-        
+        console.log("=== PROFILE MEMORY ===");
+        console.log(profileMemory);
 
 
         const systemPrompt = `
@@ -422,11 +433,25 @@ Brug relevant brugerdata og relevant viden fra systemet aktivt.
 
 Relevant viden fra La Roar biblioteket:
 
-Brugerprofil:
+Du kender allerede følgende information om brugeren.
+Disse oplysninger skal behandles som eksisterende hukommelse om personen.
+
+General summary:
 ${profile.general_summary || ""}
 
-Fertilitetsdata:
-${fertilityText}
+Profile summary:
+${profile.profile_summary || ""}
+
+Når brugeren spørger hvad du ved om dem,
+skal du bruge disse oplysninger aktivt.
+
+Du skal personalisere svar ud fra:
+- mål
+- symptomer
+- livsstil
+- fertilitetsrejse
+- følelsesmæssige udfordringer
+- hormonelle udfordringer
 
 Relevant viden fra La Roar biblioteket:
 ${knowledgeText}
