@@ -516,6 +516,7 @@ exports.checkSubscription = onRequest(
         let subscriptions = [];
         let hasActiveSub = false;
         let hasSubscription = false;
+        
 
         try {
           // STEP 1 → Find Recharge customer
@@ -785,27 +786,48 @@ if (!partnerSnap.empty) {
       );
 
     // ✅ ACTIVE → inherit access
-    if (
-      matchingSubscription &&
-      matchingSubscription.status ===
-        "ACTIVE"
-    ) {
+if (
+  matchingSubscription &&
+  matchingSubscription.status ===
+    "ACTIVE"
+) {
 
-      return res.json({
+  // ✅ UPDATE FIREBASE USER
+  await admin
+    .firestore()
+    .collection("users")
+    .doc(uid)
+    .set(
+      {
+        isActive: true,
 
-        hasSubscription: true,
-
-        inherited: true,
-
-        source:
-          "partner_connection",
-
-        subscriptions: [
+        activeSubscriptions: [
           matchingSubscription,
         ],
-      });
 
-    }
+        subscriptionSource:
+          "partner_connection",
+
+        updatedAt: new Date(),
+      },
+      { merge: true }
+    );
+
+  return res.json({
+
+    hasSubscription: true,
+
+    inherited: true,
+
+    source:
+      "partner_connection",
+
+    subscriptions: [
+      matchingSubscription,
+    ],
+  });
+
+}
 
     // 🧹 CLEAN DEAD CONNECTION
     await admin
@@ -823,6 +845,25 @@ if (!partnerSnap.empty) {
 }
 
 // ❌ CASE 3: No subscription
+// ❌ REMOVE ACCESS
+await admin
+  .firestore()
+  .collection("users")
+  .doc(uid)
+  .set(
+    {
+      isActive: false,
+
+      activeSubscriptions: [],
+
+      subscriptionSource:
+        "none",
+
+      updatedAt: new Date(),
+    },
+    { merge: true }
+  );
+
 return res.json({
   hasSubscription: false,
   subscriptions: [],
